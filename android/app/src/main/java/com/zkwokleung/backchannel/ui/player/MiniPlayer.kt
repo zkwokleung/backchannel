@@ -45,6 +45,7 @@ fun MiniPlayer(
     onSkipForward: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -60,7 +61,7 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                Thumbnail(
+                if (!compact) Thumbnail(
                     model = state.artworkUri,
                     width = 64.dp,
                     shape = MaterialTheme.shapes.extraSmall,
@@ -68,12 +69,16 @@ fun MiniPlayer(
 
                 Column(Modifier.weight(1f)) {
                     Text(
-                        state.title,
+                        if (compact && state.error != null) "Playback failed" else state.title,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    state.artist?.let {
+                    if (!compact && state.error != null) {
+                        Text("Playback failed · Tap for details", maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error)
+                    } else if (!compact) state.artist?.let {
                         Text(
                             it,
                             style = MaterialTheme.typography.labelSmall,

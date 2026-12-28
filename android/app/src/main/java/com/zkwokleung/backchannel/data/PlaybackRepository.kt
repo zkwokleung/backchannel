@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
  */
 class PlaybackRepository(private val playbackDao: PlaybackDao) {
 
+    fun observeResumeItem() = playbackDao.observeResumeItem(END_TOLERANCE_MILLIS)
+
     fun observe(videoYoutubeId: String): Flow<PlaybackStateEntity?> =
         playbackDao.observe(videoYoutubeId)
 

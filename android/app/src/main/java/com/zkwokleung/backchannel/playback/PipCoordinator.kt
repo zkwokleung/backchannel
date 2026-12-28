@@ -25,16 +25,17 @@ object PipCoordinator {
         _inPip.value = isInPip
     }
 
-    fun enterPip(activity: Activity) {
-        if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            return
-        }
-        runCatching {
+    fun supported(activity: Activity) =
+        activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    fun enterPip(activity: Activity): Boolean {
+        if (!supported(activity)) return false
+        return runCatching {
             activity.enterPictureInPictureMode(
                 PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
                     .build()
             )
-        }
+        }.getOrDefault(false)
     }
 }

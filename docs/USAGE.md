@@ -51,27 +51,29 @@ and would silently return nothing. After that it re-checks once a day.
 
 ## Using it
 
-Swipe left or right anywhere on a tab's screen to move between Channels, Watchlists and
-Settings, or tap the bar at the bottom.
+Swipe between Channels, Watchlists, Downloads and Settings, or tap a tab in the bottom bar.
 
 **Add a channel** — Channels tab → **+** → paste an `@handle`, a channel URL, or a `UC…` ID.
-The app fetches the channel's most recent 100 uploads and caches them on the device.
+You can cancel the lookup. Once saved, the channel loads its most recent 100 uploads.
+If the fetch fails, tap **Retry** on the saved channel without entering its handle again.
 
 **Listen** — tap any video to start audio-only playback. It keeps playing with the screen off
 and appears on your lock screen and in the notification shade with play/pause/skip controls. A
-mini-player above the tab bar controls it from anywhere in the app; tap it — or the
-notification — to open the full player, and drag the player down to put it back.
+mini-player near the tab bar controls it from anywhere in the app. Tap it or the
+notification to open the full player, and drag the player down to put it back.
 
-**Watch** — the **⋮** menu on any video offers *Watch (video)*, or use *Switch to video* from
+**Watch** — the **⋮** menu on any video offers *Watch (video)*, or use *Watch video* from
 Now Playing. In the video screen, the picture-in-picture button (or pressing Home) shrinks it to
 a floating window that keeps playing.
 
 **Watchlists** — **⋮** → *Add to watchlist* to build a queue. Playing an entry plays the whole
-watchlist in order; the **⋮** menu on each entry moves it up or down.
+watchlist in order. Use **⋮** to move an entry or **Remove from watchlist** to take it out
+without deleting its download. Tap **Undo** to restore its position.
 
 **Resume** — playback position is saved continuously, and lists show how far through each video
 you are. Reopen one and it picks up where you stopped; an item you played to the end is marked
-finished and starts over.
+finished and starts over. When the player is empty, **Continue listening** on Channels
+resumes the most recent unfinished episode still in your library as a single audio item.
 
 **Video details** — open a video's ⋮ menu in Uploads or a playlist and choose **Video details**.
 Scroll the sheet to read the description. Listen or Watch starts playback. Dismissing the
@@ -89,7 +91,8 @@ use the *Save* chip in Now Playing. Progress shows on the row and in a notificat
 menu cancels a download in progress or removes a finished one. Saved items play from the device
 with no connection, keeping resume, lock-screen controls and background playback — a saved video
 also serves audio-only listening, while a saved audio track needs a connection to *Watch*.
-Settings → **Saved for offline** lists everything, with storage used, per-item retry/cancel/delete.
+The **Downloads** tab lists saved items and storage usage. You can retry, cancel or delete
+individual downloads there. Settings → **Saved for offline** also opens this tab.
 
 ## Settings
 

@@ -25,6 +25,7 @@ class PlayerConnection(private val context: Context) {
 
     private var pending: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     @Synchronized
     fun connect() {
         if (pending != null) return

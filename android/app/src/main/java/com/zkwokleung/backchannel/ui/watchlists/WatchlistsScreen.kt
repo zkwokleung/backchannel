@@ -107,14 +107,14 @@ fun WatchlistsScreen(onOpenWatchlist: (Long) -> Unit) {
                             IconButton(onClick = { renameTarget = watchlist }) {
                                 Icon(
                                     Icons.Outlined.Edit,
-                                    contentDescription = "Rename",
+                                    contentDescription = "Rename ${watchlist.name}",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             IconButton(onClick = { deleteTarget = watchlist }) {
                                 Icon(
                                     Icons.Outlined.Delete,
-                                    contentDescription = "Delete",
+                                    contentDescription = "Delete ${watchlist.name}",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

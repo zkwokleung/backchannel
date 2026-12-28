@@ -22,6 +22,7 @@ private class FakePlaybackDao : PlaybackDao {
     override fun observe(videoYoutubeId: String): Flow<PlaybackStateEntity?> =
         flowOf(rows[videoYoutubeId])
 
+    override fun observeResumeItem(tolerance: Long) = flowOf(null)
     override fun observeAll(): Flow<List<PlaybackStateEntity>> = flowOf(rows.values.toList())
 }
 

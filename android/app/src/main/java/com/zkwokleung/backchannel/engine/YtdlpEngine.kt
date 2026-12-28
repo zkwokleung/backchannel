@@ -8,6 +8,11 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.zkwokleung.backchannel.download.DownloadCancelledException
 import com.zkwokleung.backchannel.download.DownloadFailure
 import com.zkwokleung.backchannel.download.MediaDownloader
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,7 +133,7 @@ class YtdlpEngine(
 
     override suspend fun resolveChannel(handleOrUrl: String): ChannelMeta = withContext(dispatcher) {
         val url = normalizeChannelUrl(handleOrUrl) + "/videos"
-        val parsed = runFlatPlaylist(url, playlistEnd = 1)
+        val parsed = runFlatPlaylist(url, playlistEnd = 1, cancellableLookup = true)
         val channelId = parsed.channelId
             ?: throw EngineException("Couldn't find that channel — check the handle or URL.")
         ChannelMeta(
@@ -144,7 +149,7 @@ class YtdlpEngine(
         limit: Int,
     ): List<VideoMeta> = withContext(dispatcher) {
         val url = "https://www.youtube.com/channel/$channelYoutubeId/videos"
-        val parsed = runFlatPlaylist(url, playlistEnd = limit)
+        val parsed = runFlatPlaylist(url, playlistEnd = limit, cancellableLookup = true)
         parsed.entries.mapNotNull { entry ->
             val id = entry?.id ?: return@mapNotNull null
             VideoMeta(
@@ -289,9 +294,14 @@ class YtdlpEngine(
 
     // ── Internals ────────────────────────────────────────────────────────────
 
-    private suspend fun runFlatPlaylist(url: String, playlistEnd: Int, playlistStart: Int = 1): YtPlaylistJson {
+    private suspend fun runFlatPlaylist(
+        url: String,
+        playlistEnd: Int,
+        playlistStart: Int = 1,
+        cancellableLookup: Boolean = false,
+    ): YtPlaylistJson {
         require(playlistStart >= 1 && playlistEnd >= playlistStart)
-        val raw = execute(url) {
+        val raw = execute(url, cancellableLookup = cancellableLookup) {
             addOption("--dump-single-json")
             addOption("--flat-playlist")
             addOption("--playlist-start", playlistStart.toString())
@@ -365,6 +375,7 @@ class YtdlpEngine(
     private suspend fun execute(
         url: String,
         allowFirstRunUpdate: Boolean = true,
+        cancellableLookup: Boolean = false,
         configure: YoutubeDLRequest.() -> Unit,
     ): String {
         if (allowFirstRunUpdate) requireFreshEngine() else requireReady()
@@ -374,9 +385,22 @@ class YtdlpEngine(
             configure()
         }
         return try {
-            val response = YoutubeDL.getInstance().execute(request)
+            val engine = YoutubeDL.getInstance()
+            val response = if (cancellableLookup) {
+                // This runs on the extraction dispatcher. Stop only this lookup's child process.
+                currentCoroutineContext().ensureActive()
+                val id = "lookup-${UUID.randomUUID()}"
+                suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation { runCatching { engine.destroyProcessById(id) } }
+                    if (continuation.isActive) {
+                        continuation.resumeWith(runCatching { engine.execute(request, id) { _, _, _ -> } })
+                    }
+                }
+            } else engine.execute(request)
             if (response.err.isNotBlank()) Log.w(TAG, "yt-dlp stderr for $url: ${response.err.take(500)}")
             response.out
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             Log.e(TAG, "yt-dlp failed for $url", t)
             throw EngineException(friendlyMessage(t.message), t)

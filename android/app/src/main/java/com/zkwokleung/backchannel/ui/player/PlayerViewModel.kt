@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.zkwokleung.backchannel.data.DownloadRepository
@@ -141,10 +140,6 @@ class PlayerViewModel(
                     _queue.value = readQueue(player)
                 }
             }
-
-            override fun onPlayerError(error: PlaybackException) {
-                _uiState.value = _uiState.value.copy(error = readablePlaybackError(error))
-            }
         }
         controller.addListener(newListener)
         listener = newListener
@@ -155,6 +150,7 @@ class PlayerViewModel(
     private fun syncFrom(player: Player) {
         val item: MediaItem? = player.currentMediaItem
         _uiState.value = _uiState.value.copy(
+            error = player.playerError?.let(::readablePlaybackError),
             connected = true,
             hasItem = item != null,
             mediaId = item?.mediaId,

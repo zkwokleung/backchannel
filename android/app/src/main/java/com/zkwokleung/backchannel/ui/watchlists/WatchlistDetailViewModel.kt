@@ -88,8 +88,15 @@ class WatchlistDetailViewModel(
 
     fun removeDownload(item: WatchlistItemEntity) = downloadManager.remove(item.videoYoutubeId)
 
-    fun remove(item: WatchlistItemEntity) {
-        viewModelScope.launch { repository.removeItem(item.id) }
+    fun remove(item: WatchlistItemEntity, onRemoved: () -> Unit) {
+        viewModelScope.launch {
+            repository.removeItem(item.id)
+            onRemoved()
+        }
+    }
+
+    fun restore(item: WatchlistItemEntity, index: Int) {
+        viewModelScope.launch { repository.restoreItem(item, index) }
     }
 
     fun move(item: WatchlistItemEntity, up: Boolean) {

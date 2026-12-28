@@ -5,7 +5,13 @@ import com.zkwokleung.backchannel.data.db.ChannelEntity
 import com.zkwokleung.backchannel.data.db.VideoDao
 import com.zkwokleung.backchannel.data.db.VideoEntity
 import com.zkwokleung.backchannel.engine.ChannelSource
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** The channel is already saved; adding it again would reset it. */
 class ChannelAlreadySavedException(title: String) :
@@ -15,11 +21,16 @@ class ChannelAlreadySavedException(title: String) :
 class EmptyRefreshException :
     Exception("No videos came back — kept the cached list. Update yt-dlp in Settings and retry.")
 
+enum class UploadStatus { Loading, Failed }
+
 class ChannelRepository(
     private val engine: ChannelSource,
     private val channelDao: ChannelDao,
     private val videoDao: VideoDao,
 ) {
+    private val _uploads = MutableStateFlow<Map<String, UploadStatus>>(emptyMap())
+    val uploads = _uploads.asStateFlow()
+
     fun observeChannels(): Flow<List<ChannelEntity>> = channelDao.observeAll()
 
     fun observeChannel(youtubeId: String): Flow<ChannelEntity?> = channelDao.observeById(youtubeId)
@@ -30,7 +41,7 @@ class ChannelRepository(
     suspend fun getVideo(videoYoutubeId: String): VideoEntity? = videoDao.getById(videoYoutubeId)
 
     /**
-     * Resolves the channel, stores it, and caches its uploads. Returns the stored channel.
+     * Registers the channel independently of the initial upload refresh. Returns the stored channel.
      *
      * Rejects a channel that is already saved rather than overwriting it — the same channel can
      * be entered as a handle or a `UC…` URL, and re-adding would reset its position in the list
@@ -48,9 +59,29 @@ class ChannelRepository(
             thumbnail = meta.thumbnail,
             addedAt = System.currentTimeMillis(),
         )
+        currentCoroutineContext().ensureActive()
         channelDao.upsert(channel)
-        refreshVideos(channel.youtubeId)
         return channel
+    }
+
+    /** Both screens can request the same feed. Only the first caller owns the fetch. */
+    suspend fun refreshVideos(channelYoutubeId: String): Int? {
+        while (true) {
+            val current = _uploads.value
+            if (current[channelYoutubeId] == UploadStatus.Loading) return null
+            if (_uploads.compareAndSet(current, current + (channelYoutubeId to UploadStatus.Loading))) break
+        }
+        try {
+            val count = fetchVideos(channelYoutubeId)
+            _uploads.update { it - channelYoutubeId }
+            return count
+        } catch (cancelled: CancellationException) {
+            _uploads.update { it - channelYoutubeId }
+            throw cancelled
+        } catch (error: Exception) {
+            _uploads.update { it + (channelYoutubeId to UploadStatus.Failed) }
+            throw error
+        }
     }
 
     /**
@@ -61,7 +92,7 @@ class ChannelRepository(
      * erroring, and replacing the cache with it would silently delete every cached upload —
      * including the ones the user could otherwise still browse offline.
      */
-    suspend fun refreshVideos(channelYoutubeId: String): Int {
+    private suspend fun fetchVideos(channelYoutubeId: String): Int {
         val now = System.currentTimeMillis()
         val uploads = engine.listChannelVideos(channelYoutubeId)
         if (uploads.isEmpty() && videoDao.countForChannel(channelYoutubeId) > 0) {
@@ -79,6 +110,7 @@ class ChannelRepository(
                 cachedAt = now,
             )
         }
+        currentCoroutineContext().ensureActive()
         videoDao.replaceForChannel(channelYoutubeId, entities)
         return entities.size
     }
@@ -86,5 +118,6 @@ class ChannelRepository(
     suspend fun removeChannel(youtubeId: String) {
         videoDao.deleteForChannel(youtubeId)
         channelDao.delete(youtubeId)
+        _uploads.update { it - youtubeId }
     }
 }

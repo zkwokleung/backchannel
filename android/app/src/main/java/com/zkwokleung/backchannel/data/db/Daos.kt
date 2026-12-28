@@ -105,6 +105,14 @@ interface WatchlistDao {
         return insertItem(item.copy(position = position)) != -1L
     }
 
+    @Transaction
+    suspend fun restoreItem(item: WatchlistItemEntity, index: Int) {
+        val ids = getItems(item.watchlistId).map { it.id }.toMutableList()
+        if (insertItem(item) == -1L) return
+        ids.add(index.coerceIn(0, ids.size), item.id)
+        reorder(ids)
+    }
+
     @Query("UPDATE watchlist_items SET position = :position WHERE id = :itemId")
     suspend fun updatePosition(itemId: Long, position: Int)
 
@@ -114,8 +122,35 @@ interface WatchlistDao {
     }
 }
 
+data class ResumeItem(
+    val videoId: String,
+    val title: String,
+    val channelTitle: String?,
+    val thumbnail: String?,
+    val positionMillis: Long,
+    val durationMillis: Long?,
+)
+
 @Dao
 interface PlaybackDao {
+    // Watchlist and download snapshots survive eviction from the channel cache.
+    @Query("""
+        SELECT p.videoYoutubeId AS videoId, COALESCE(v.title, d.title, w.title) AS title,
+               COALESCE(c.title, d.channelTitle, w.channelTitle) AS channelTitle,
+               COALESCE(v.thumbnail, d.thumbnail, w.thumbnail) AS thumbnail,
+               p.positionMillis, p.durationMillis
+        FROM playback_states p
+        LEFT JOIN videos v ON v.youtubeId = p.videoYoutubeId
+        LEFT JOIN channels c ON c.youtubeId = v.channelYoutubeId
+        LEFT JOIN downloads d ON d.videoYoutubeId = p.videoYoutubeId
+        LEFT JOIN watchlist_items w ON w.videoYoutubeId = p.videoYoutubeId
+        WHERE p.completed = 0 AND p.positionMillis > 0
+          AND (p.durationMillis IS NULL OR p.durationMillis <= 0 OR p.positionMillis < p.durationMillis - :tolerance)
+          AND COALESCE(v.title, d.title, w.title) IS NOT NULL
+        ORDER BY p.updatedAt DESC, w.addedAt DESC LIMIT 1
+    """)
+    fun observeResumeItem(tolerance: Long): Flow<ResumeItem?>
+
     @Upsert
     suspend fun upsert(state: PlaybackStateEntity)
 

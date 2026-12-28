@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.DialogProperties
+import com.zkwokleung.backchannel.data.UploadStatus
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -117,7 +119,8 @@ fun ChannelDetailScreen(
     val browsing = showPlaylists || playlistId != null
     val feed by loader.feed.collectAsState()
     val failed by loader.failed.collectAsState()
-    val refreshing by (if (browsing) loader.busy else viewModel.refreshing).collectAsState()
+    val uploadStatus by viewModel.uploadStatus.collectAsState()
+    val refreshing = if (browsing) loader.busy.collectAsState().value else uploadStatus == UploadStatus.Loading
     val refresh = { if (browsing) loader.load() else viewModel.refresh() }
     LaunchedEffect(browsing) { if (browsing) loader.open() }
     val message by viewModel.message.collectAsState()
@@ -236,9 +239,12 @@ fun ChannelDetailScreen(
                                 title = when {
                                     showPlaylists -> "No public playlists"
                                     browsing -> "This playlist is empty"
+                                    uploadStatus == UploadStatus.Failed -> "Couldn’t load uploads"
                                     else -> "No videos cached"
                                 },
                                 message = "Pull down or tap refresh to check again.",
+                                actionLabel = "Retry".takeIf { !browsing && uploadStatus == UploadStatus.Failed },
+                                onAction = refresh,
                             )
                         }
                     }
@@ -341,7 +347,7 @@ private fun VideoRow(
         trailing = {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                    Icon(Icons.Filled.MoreVert, contentDescription = "More options for ${video.title}")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
@@ -389,7 +395,12 @@ fun WatchlistPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (creating) "New watchlist" else "Add to watchlist") },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 16.dp),
+        title = {
+            Text(if (creating) "New watchlist" else "Add to watchlist",
+                style = MaterialTheme.typography.titleMedium)
+        },
         text = {
             if (creating) {
                 OutlinedTextField(
@@ -400,8 +411,8 @@ fun WatchlistPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                Column {
-                    watchlists.forEach { watchlist ->
+                LazyColumn {
+                    items(watchlists, key = { it.id }) { watchlist ->
                         Text(
                             watchlist.name,
                             style = MaterialTheme.typography.bodyLarge,

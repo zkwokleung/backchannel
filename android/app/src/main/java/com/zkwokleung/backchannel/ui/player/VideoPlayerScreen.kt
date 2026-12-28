@@ -1,6 +1,10 @@
 package com.zkwokleung.backchannel.ui.player
 
-import android.app.Activity
+import com.zkwokleung.backchannel.ui.common.findActivity
+import android.widget.Toast
+import android.content.Intent
+import androidx.core.net.toUri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -28,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -51,8 +58,45 @@ fun VideoPlayerScreen(onBack: () -> Unit) {
     val controller by viewModel.controller.collectAsState()
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = context.findActivity()
     val inPip by PipCoordinator.inPip.collectAsState()
+
+    var pipFailed by remember { mutableStateOf(false) }
+    if (!inPip && pipFailed && state.error == null) {
+        AlertDialog(
+            onDismissRequest = { pipFailed = false },
+            title = { Text("Picture in picture unavailable") },
+            text = { Text("Check that Backchannel is allowed to use picture in picture in Settings.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pipFailed = false
+                    val uri = "package:${context.packageName}".toUri()
+                    val intent = Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", uri)
+                    runCatching { context.startActivity(intent) }.recoverCatching {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+                    }.onFailure {
+                        Toast.makeText(context, "Open Backchannel’s app settings to allow picture in picture.",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Settings") }
+            },
+            dismissButton = { TextButton(onClick = { pipFailed = false }) { Text("Close") } },
+        )
+    }
+    if (!inPip && state.error != null) {
+        AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text("Video couldn't play") },
+            text = { Text(state.error.orEmpty()) },
+            confirmButton = { TextButton(onClick = viewModel::retry) { Text("Retry") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.switchMode(StreamMode.AUDIO)
+                    onBack()
+                }) { Text("Back to audio") }
+            },
+        )
+    }
 
     DisposableEffect(Unit) {
         PipCoordinator.videoScreenVisible = true
@@ -128,7 +172,9 @@ fun VideoPlayerScreen(onBack: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
-                IconButton(onClick = { activity?.let(PipCoordinator::enterPip) }) {
+                if (activity != null && PipCoordinator.supported(activity)) IconButton(
+                    onClick = { pipFailed = !PipCoordinator.enterPip(activity) },
+                ) {
                     Icon(
                         Icons.Filled.PictureInPictureAlt,
                         contentDescription = "Picture in picture",

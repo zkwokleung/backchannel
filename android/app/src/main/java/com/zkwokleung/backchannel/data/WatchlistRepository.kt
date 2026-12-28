@@ -53,5 +53,8 @@ class WatchlistRepository(private val watchlistDao: WatchlistDao) {
 
     suspend fun removeItem(itemId: Long) = watchlistDao.deleteItem(itemId)
 
+    suspend fun restoreItem(item: WatchlistItemEntity, index: Int) =
+        watchlistDao.restoreItem(item, index)
+
     suspend fun reorder(orderedItemIds: List<Long>) = watchlistDao.reorder(orderedItemIds)
 }

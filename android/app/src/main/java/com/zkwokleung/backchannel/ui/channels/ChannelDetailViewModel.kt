@@ -6,6 +6,7 @@ import com.zkwokleung.backchannel.engine.PlaylistVideo
 import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import com.zkwokleung.backchannel.data.ChannelRepository
 import com.zkwokleung.backchannel.data.DownloadRepository
 import com.zkwokleung.backchannel.data.DownloadRequest
@@ -95,22 +96,20 @@ class ChannelDetailViewModel(
     val watchlists: StateFlow<List<WatchlistEntity>> = watchlistRepository.observeWatchlists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _refreshing = MutableStateFlow(false)
-    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+    val uploadStatus = channelRepository.uploads.map { it[channelYoutubeId] }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun refresh() {
-        if (_refreshing.value) return
-        _refreshing.value = true
         viewModelScope.launch {
             try {
                 channelRepository.refreshVideos(channelYoutubeId)
-            } catch (t: Throwable) {
-                _message.value = t.message ?: "Refresh failed"
-            } finally {
-                _refreshing.value = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _message.value = error.message ?: "Refresh failed"
             }
         }
     }

@@ -1,7 +1,7 @@
 package com.zkwokleung.backchannel.ui.player
 
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,18 +11,20 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -68,10 +70,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,17 +85,17 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.zkwokleung.backchannel.engine.StreamMode
+import com.zkwokleung.backchannel.ui.common.DownloadMenuItems
+import com.zkwokleung.backchannel.ui.common.DownloadStateUi
 import com.zkwokleung.backchannel.ui.common.EmptyState
 import com.zkwokleung.backchannel.ui.common.MediaRow
 import com.zkwokleung.backchannel.ui.common.Thumbnail
 import com.zkwokleung.backchannel.ui.common.formatMillis
+import com.zkwokleung.backchannel.ui.common.rememberDownloadAction
 import com.zkwokleung.backchannel.ui.theme.Spacing
 import com.zkwokleung.backchannel.ui.theme.timecode
-import com.zkwokleung.backchannel.ui.common.DownloadMenuItems
-import com.zkwokleung.backchannel.ui.common.DownloadStateUi
-import com.zkwokleung.backchannel.ui.common.rememberDownloadAction
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
@@ -381,45 +383,51 @@ private fun TransportControls(
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        IconButton(onClick = onPrevious, enabled = state.hasPrevious) {
-            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(30.dp))
-        }
-        Spacer(Modifier.size(Spacing.xs))
-        FilledIconButton(onClick = onBack10, colors = tonalCircle, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(28.dp))
-        }
-        Spacer(Modifier.size(Spacing.md))
-        FilledIconButton(
-            onClick = onPlayPause,
-            shape = MaterialTheme.shapes.extraLarge,
-            modifier = Modifier.size(92.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 332.dp
+        val seekSize = if (compact) 48.dp else 56.dp
+        val playSize = if (compact) (maxWidth - 192.dp).coerceIn(48.dp, 80.dp) else 92.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (compact) Arrangement.SpaceEvenly else Arrangement.Center,
         ) {
-            if (state.isBuffering) {
-                CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
-            } else {
-                Icon(
-                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(44.dp),
-                )
+            IconButton(onClick = onPrevious, enabled = state.hasPrevious) {
+                Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(30.dp))
             }
-        }
-        Spacer(Modifier.size(Spacing.md))
-        FilledIconButton(onClick = onForward30, colors = tonalCircle, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds", modifier = Modifier.size(28.dp))
-        }
-        Spacer(Modifier.size(Spacing.xs))
-        IconButton(onClick = onNext, enabled = state.hasNext) {
-            Icon(Icons.Filled.SkipNext, contentDescription = "Next", modifier = Modifier.size(30.dp))
+            if (!compact) Spacer(Modifier.size(Spacing.xs))
+            FilledIconButton(onClick = onBack10, colors = tonalCircle, modifier = Modifier.size(seekSize)) {
+                Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(28.dp))
+            }
+            if (!compact) Spacer(Modifier.size(Spacing.md))
+            FilledIconButton(
+                onClick = onPlayPause,
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.size(playSize),
+            ) {
+                if (state.isBuffering) {
+                    CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
+                } else {
+                    Icon(
+                        if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+            }
+            if (!compact) Spacer(Modifier.size(Spacing.md))
+            FilledIconButton(onClick = onForward30, colors = tonalCircle, modifier = Modifier.size(seekSize)) {
+                Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds", modifier = Modifier.size(28.dp))
+            }
+            if (!compact) Spacer(Modifier.size(Spacing.xs))
+            IconButton(onClick = onNext, enabled = state.hasNext) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Next", modifier = Modifier.size(30.dp))
+            }
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SecondaryControls(
     speed: Float,
@@ -435,15 +443,15 @@ private fun SecondaryControls(
 
     val chipShape = RoundedCornerShape(14.dp)
 
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Box {
             Row(
                 Modifier
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape)
                     .clickable(onClick = { speedMenu = true }, onClickLabel = "Playback speed")
                     .padding(horizontal = Spacing.lg),
@@ -483,7 +491,7 @@ private fun SecondaryControls(
             }
             Row(
                 Modifier
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape)
                     .clickable(onClick = { downloadMenu = true }, onClickLabel = "Save for offline")
                     .padding(horizontal = Spacing.lg),
@@ -515,7 +523,7 @@ private fun SecondaryControls(
 
         Row(
             Modifier
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .border(1.5.dp, MaterialTheme.colorScheme.primary, chipShape)
                 .clickable(onClick = onSwitchToVideo, onClickLabel = "Switch to video")
                 .padding(horizontal = Spacing.lg),

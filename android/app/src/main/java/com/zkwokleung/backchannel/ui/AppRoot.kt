@@ -3,24 +3,25 @@ package com.zkwokleung.backchannel.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +39,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -57,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,8 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
-import androidx.navigation.NavType
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -74,11 +77,11 @@ import androidx.navigation.navArgument
 import com.zkwokleung.backchannel.R
 import com.zkwokleung.backchannel.ui.channels.ChannelDetailScreen
 import com.zkwokleung.backchannel.ui.channels.ChannelsScreen
+import com.zkwokleung.backchannel.ui.downloads.DownloadsScreen
 import com.zkwokleung.backchannel.ui.player.MiniPlayer
 import com.zkwokleung.backchannel.ui.player.NowPlayingScreen
-import com.zkwokleung.backchannel.ui.downloads.DownloadsScreen
-import com.zkwokleung.backchannel.ui.player.sharedPlayerViewModel
 import com.zkwokleung.backchannel.ui.player.VideoPlayerScreen
+import com.zkwokleung.backchannel.ui.player.sharedPlayerViewModel
 import com.zkwokleung.backchannel.ui.settings.SettingsScreen
 import com.zkwokleung.backchannel.ui.theme.Spacing
 import com.zkwokleung.backchannel.ui.watchlists.WatchlistDetailScreen
@@ -88,11 +91,12 @@ import kotlinx.coroutines.launch
 sealed class Tab(val labelRes: Int, val icon: ImageVector) {
     data object Channels : Tab(R.string.tab_channels, Icons.Filled.Subscriptions)
     data object Watchlists : Tab(R.string.tab_watchlists, Icons.Filled.VideoLibrary)
+    data object Downloads : Tab(R.string.tab_downloads, Icons.Filled.Download)
     data object Settings : Tab(R.string.tab_settings, Icons.Filled.Settings)
 }
 
 /** Page order of the home pager; a tab's index here is its page. */
-private val tabs = listOf(Tab.Channels, Tab.Watchlists, Tab.Settings)
+private val tabs = listOf(Tab.Channels, Tab.Watchlists, Tab.Downloads, Tab.Settings)
 
 /**
  * Opening the player is one gesture, not two animations that happen to overlap: the bottom bar
@@ -140,7 +144,6 @@ private object Routes {
     const val WATCHLIST_DETAIL = "watchlist/{watchlistId}"
     const val NOW_PLAYING = "now_playing"
     const val VIDEO = "video"
-    const val DOWNLOADS = "downloads"
 
     fun channelDetail(channelId: String) = "channel/$channelId"
     fun watchlistDetail(watchlistId: Long) = "watchlist/$watchlistId"
@@ -151,7 +154,6 @@ private val subscreenParents = mapOf(
     Routes.PLAYLIST to Tab.Channels,
     Routes.CHANNEL_DETAIL to Tab.Channels,
     Routes.WATCHLIST_DETAIL to Tab.Watchlists,
-    Routes.DOWNLOADS to Tab.Settings,
 )
 
 @UnstableApi
@@ -224,30 +226,41 @@ fun AppRoot(openPlayerRequests: Int = 0) {
                 exit = shrinkVertically(tween(PLAYER_MOTION_MS, easing = PlayerEasing)) +
                     fadeOut(tween(PLAYER_MOTION_MS / 2)),
             ) {
-                Column(
-                    Modifier
-                        .navigationBarsPadding()
-                        .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                ) {
-                    AnimatedVisibility(
-                        visible = showMiniPlayer,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Column {
-                            MiniPlayer(
-                                state = playerState,
-                                onPlayPause = playerViewModel::playPause,
-                                onSkipForward = { playerViewModel.seekBy(30_000) },
-                                onOpen = { navController.openPlayer() },
-                            )
-                            Spacer(Modifier.height(Spacing.sm + 2.dp))
+                val window = LocalConfiguration.current
+                val sideBySide = window.screenHeightDp < 480 && window.screenWidthDp >= 600
+                val bar = Modifier.navigationBarsPadding()
+                    .padding(horizontal = Spacing.lg, vertical = if (sideBySide) Spacing.xs else Spacing.md)
+                val mini: @Composable () -> Unit = {
+                    MiniPlayer(
+                        state = playerState,
+                        onPlayPause = playerViewModel::playPause,
+                        onSkipForward = { playerViewModel.seekBy(30_000) },
+                        onOpen = { navController.openPlayer() },
+                        compact = sideBySide,
+                    )
+                }
+                if (sideBySide && showMiniPlayer) {
+                    Row(bar, verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Box(Modifier.weight(1.2f)) { mini() }
+                        Box(Modifier.weight(1f)) {
+                            FloatingTabBar({ it == selectedTab }, ::switchTab, iconsOnly = true)
                         }
                     }
-                    FloatingTabBar(
-                        isSelected = { tab -> tab == selectedTab },
-                        onSelect = ::switchTab,
-                    )
+                } else {
+                    Column(bar) {
+                        AnimatedVisibility(
+                            visible = showMiniPlayer,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Column {
+                                mini()
+                                Spacer(Modifier.height(Spacing.sm + 2.dp))
+                            }
+                        }
+                        FloatingTabBar({ it == selectedTab }, ::switchTab)
+                    }
                 }
             }
         },
@@ -277,7 +290,9 @@ fun AppRoot(openPlayerRequests: Int = 0) {
                     pagerState = pagerState,
                     onOpenChannel = { navController.navigate(Routes.channelDetail(it)) },
                     onOpenWatchlist = { navController.navigate(Routes.watchlistDetail(it)) },
-                    onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                    onOpenDownloads = { switchTab(Tab.Downloads) },
+                    onOpenNowPlaying = { navController.openPlayer() },
+                    onOpenVideo = { navController.navigate(Routes.VIDEO) },
                 )
             }
             composable(
@@ -360,25 +375,7 @@ fun AppRoot(openPlayerRequests: Int = 0) {
                 val watchlistId = entry.arguments?.getLong("watchlistId") ?: return@composable
                 WatchlistDetailScreen(
                     watchlistId = watchlistId,
-                    onBack = { navController.popBackStack() },
-                    onOpenNowPlaying = { navController.openPlayer() },
-                    onOpenVideo = { navController.navigate(Routes.VIDEO) },
-                )
-            }
-            composable(
-                Routes.DOWNLOADS,
-                enterTransition = {
-                    slideInHorizontally(initialOffsetX = { it / 6 }, animationSpec = tween(260)) +
-                        fadeIn(tween(180))
-                },
-                exitTransition = { fadeOut(tween(120)) },
-                popEnterTransition = { fadeIn(tween(180)) },
-                popExitTransition = {
-                    slideOutHorizontally(targetOffsetX = { it / 6 }, animationSpec = tween(220)) +
-                        fadeOut(tween(160))
-                },
-            ) {
-                DownloadsScreen(
+                    onBrowseChannels = { switchTab(Tab.Channels) },
                     onBack = { navController.popBackStack() },
                     onOpenNowPlaying = { navController.openPlayer() },
                     onOpenVideo = { navController.navigate(Routes.VIDEO) },
@@ -402,11 +399,7 @@ fun AppRoot(openPlayerRequests: Int = 0) {
 }
 
 /**
- * The three tabs side by side, swiped or scrolled to by the bar. Neighbours are kept composed
- * so the first frame of a swipe is not spent building the next screen's view model; with three
- * pages that means every tab is composed once and stays. Settings' effects therefore run while
- * it is off screen, which is harmless — its only outward one, the install prompt, needs a
- * download the user started from that page.
+ * Adjacent tabs stay composed so a swipe can start immediately.
  *
  * Back from a later page returns to Channels rather than leaving the app, as the per-tab stacks
  * did before. It also catches the edge swipe that gesture navigation turns into Back, which is
@@ -418,6 +411,8 @@ private fun HomePager(
     onOpenChannel: (String) -> Unit,
     onOpenWatchlist: (Long) -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onOpenVideo: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     BackHandler(enabled = pagerState.settledPage != 0) {
@@ -429,7 +424,8 @@ private fun HomePager(
         modifier = Modifier.fillMaxSize(),
     ) { page ->
         when (tabs[page]) {
-            Tab.Channels -> ChannelsScreen(onOpenChannel = onOpenChannel)
+            Tab.Channels -> ChannelsScreen(onOpenChannel, onOpenNowPlaying)
+            Tab.Downloads -> DownloadsScreen(onOpenNowPlaying, onOpenVideo)
             Tab.Watchlists -> WatchlistsScreen(onOpenWatchlist = onOpenWatchlist)
             Tab.Settings -> SettingsScreen(onOpenDownloads = onOpenDownloads)
         }
@@ -462,6 +458,7 @@ private fun playerSettle() =
 private fun FloatingTabBar(
     isSelected: (Tab) -> Boolean,
     onSelect: (Tab) -> Unit,
+    iconsOnly: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(50),
@@ -473,7 +470,7 @@ private fun FloatingTabBar(
         // silently clipping mid-word ("Watchlist"). Past that point the pills go icon-only —
         // the fill still shows which tab is selected, and the label moves to the content
         // description so a screen reader is not left with an unlabelled button.
-        val labelled = LocalDensity.current.fontScale <= 1.3f
+        val labelled = !iconsOnly && LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale <= 1.1f
 
         Row(
             Modifier.padding(horizontal = Spacing.sm),
@@ -532,7 +529,7 @@ private fun FloatingTabBar(
                 )
 
                 val share by animateFloatAsState(
-                    if (selected && labelled) 1.9f else 1f,
+                    if (selected && labelled) 2.4f else 1f,
                     animationSpec = tween(TAB_MOTION_MS, easing = PlayerEasing),
                     label = "tabShare",
                 )
@@ -543,7 +540,7 @@ private fun FloatingTabBar(
                 Row(
                     Modifier
                         .weight(share)
-                        .height(44.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(fill)
                         .background(pressLayer)
