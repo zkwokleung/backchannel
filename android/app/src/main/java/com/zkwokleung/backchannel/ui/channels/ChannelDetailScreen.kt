@@ -14,6 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
+import com.zkwokleung.backchannel.engine.PlaylistMeta
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -77,6 +83,9 @@ fun ChannelDetailScreen(
     onBack: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenVideo: () -> Unit,
+    playlistId: String? = null,
+    playlistTitle: String? = null,
+    onPlaylist: (PlaylistMeta) -> Unit = {},
 ) {
     val viewModel = appViewModel {
         ChannelDetailViewModel(
@@ -87,6 +96,8 @@ fun ChannelDetailScreen(
             it.downloadRepository,
             it.downloadManager,
             it.queuePlayer,
+            it.browseRepository,
+            playlistId,
         )
     }
     val requestDownload = rememberDownloadAction()
@@ -94,7 +105,21 @@ fun ChannelDetailScreen(
     val rows by viewModel.rows.collectAsState()
     val playerState by sharedPlayerViewModel().uiState.collectAsState()
     val watchlists by viewModel.watchlists.collectAsState()
-    val refreshing by viewModel.refreshing.collectAsState()
+    var showPlaylists by rememberSaveable { mutableStateOf(false) }
+    var details by remember { mutableStateOf<VideoEntity?>(null) }
+    val uploadsState = rememberLazyListState()
+    val playlistsState = rememberLazyListState()
+    val playlists by viewModel.playlists.feed.collectAsState()
+    val visiblePlaylists = remember(playlists) {
+        playlists?.items.orEmpty().filterNotNull().distinctBy { it.id }
+    }
+    val loader = if (playlistId != null) viewModel.contents else viewModel.playlists
+    val browsing = showPlaylists || playlistId != null
+    val feed by loader.feed.collectAsState()
+    val failed by loader.failed.collectAsState()
+    val refreshing by (if (browsing) loader.busy else viewModel.refreshing).collectAsState()
+    val refresh = { if (browsing) loader.load() else viewModel.refresh() }
+    LaunchedEffect(browsing) { if (browsing) loader.open() }
     val message by viewModel.message.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -111,7 +136,7 @@ fun ChannelDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(channel?.title ?: "Channel", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(playlistTitle ?: channel?.title ?: "Channel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -119,56 +144,114 @@ fun ChannelDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::refresh, enabled = !refreshing) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh uploads")
+                    IconButton(onClick = refresh, enabled = !refreshing) {
+                        Icon(Icons.Filled.Refresh, contentDescription = when {
+                            playlistId != null -> "Refresh playlist"
+                            showPlaylists -> "Refresh playlists"
+                            else -> "Refresh uploads"
+                        })
                     }
                 },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = viewModel::refresh,
-            modifier = Modifier.padding(padding).fillMaxSize(),
-        ) {
-            if (rows.isEmpty()) {
-                // Scrollable so the pull-to-refresh gesture is still delivered when empty.
-                LazyColumn(Modifier.fillMaxSize()) {
-                    item {
-                        EmptyState(
-                            modifier = Modifier.fillParentMaxSize(),
-                            title = if (refreshing) "Fetching uploads…" else "No videos cached",
-                            message = "Pull down or tap refresh to fetch this channel's uploads.",
-                        )
-                    }
+        Column(Modifier.padding(padding)) {
+            if (playlistId == null) {
+                PrimaryTabRow(selectedTabIndex = if (showPlaylists) 1 else 0) {
+                    Tab(!showPlaylists, { showPlaylists = false }, text = { Text("Uploads") },
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Tab(showPlaylists, { showPlaylists = true }, text = { Text("Playlists") },
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.video.youtubeId }) { row ->
-                        val video = row.video
-                        VideoRow(
-                            video = video,
-                            progress = row.progress,
-                            download = row.download,
-                            isCurrent = playerState.mediaId == video.youtubeId,
-                            isPlaying = playerState.isPlaying,
-                            onPlayAudio = {
-                                viewModel.play(video, StreamMode.AUDIO)
-                                onOpenNowPlaying()
-                            },
-                            onPlayVideo = {
-                                viewModel.play(video, StreamMode.VIDEO)
-                                onOpenVideo()
-                            },
-                            onAddToWatchlist = { watchlistTarget = video },
-                            onDownload = { mode -> requestDownload { viewModel.download(video, mode) } },
-                            onCancelDownload = { viewModel.cancelDownload(video) },
-                            onRemoveDownload = { viewModel.removeDownload(video) },
-                        )
+            }
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = refresh) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = if (showPlaylists) playlistsState else uploadsState,
+                ) {
+                    if (browsing && failed && !loader.appending) {
+                        item {
+                            TextButton(onClick = loader::retry) { Text("Couldn’t load this list. Retry") }
+                        }
+                    }
+                    if (showPlaylists) {
+                        items(visiblePlaylists, key = { it.id }) { playlist ->
+                            MediaRow(
+                                title = playlist.title,
+                                subtitle = playlist.count?.let { if (it == 1) "1 video" else "$it videos" },
+                                leading = { Thumbnail(playlist.thumbnail) },
+                                onClick = { onPlaylist(playlist) },
+                                onClickLabel = "Open playlist",
+                            )
+                        }
+                    } else {
+                        items(rows, key = { "${it.video.sortIndex}:${it.video.youtubeId}" }) { row ->
+                            val video = row.video
+                            if (video.youtubeId.isEmpty()) {
+                                MediaRow(title = video.title, subtitle = "Unavailable")
+                                return@items
+                            }
+                            VideoRow(
+                                video = video,
+                                author = if (playlistId != null) viewModel.author(video) else null,
+                                onDetails = { details = video },
+                                progress = row.progress,
+                                download = row.download,
+                                isCurrent = playerState.mediaId == video.youtubeId,
+                                isPlaying = playerState.isPlaying,
+                                onPlayAudio = {
+                                    viewModel.play(video, StreamMode.AUDIO)
+                                    onOpenNowPlaying()
+                                },
+                                onPlayVideo = {
+                                    viewModel.play(video, StreamMode.VIDEO)
+                                    onOpenVideo()
+                                },
+                                onAddToWatchlist = { watchlistTarget = video },
+                                onDownload = { mode -> requestDownload { viewModel.download(video, mode) } },
+                                onCancelDownload = { viewModel.cancelDownload(video) },
+                                onRemoveDownload = { viewModel.removeDownload(video) },
+                            )
+                        }
+                    }
+                    if (browsing && failed && loader.appending) {
+                        item {
+                            TextButton(onClick = loader::retry) { Text("Couldn’t load more. Retry") }
+                        }
+                    }
+                    if (browsing && feed?.hasMore == true && !failed) {
+                        item {
+                            TextButton(enabled = !refreshing, onClick = { loader.load(more = true) }) {
+                                Text("Load more")
+                            }
+                        }
+                    }
+                    if (!refreshing && (!browsing && rows.isEmpty() ||
+                            browsing && !failed && feed?.hasMore == false &&
+                            (if (showPlaylists) visiblePlaylists.isEmpty() else feed?.items?.isEmpty() == true))) {
+                        item {
+                            EmptyState(
+                                modifier = Modifier.fillParentMaxSize(),
+                                title = when {
+                                    showPlaylists -> "No public playlists"
+                                    browsing -> "This playlist is empty"
+                                    else -> "No videos cached"
+                                },
+                                message = "Pull down or tap refresh to check again.",
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    details?.let { video ->
+        VideoDetailsSheet(video, viewModel.author(video), viewModel.browse, { details = null }) { mode ->
+            details = null
+            viewModel.play(video, mode)
+            if (mode == StreamMode.AUDIO) onOpenNowPlaying() else onOpenVideo()
         }
     }
 
@@ -191,6 +274,8 @@ fun ChannelDetailScreen(
 @Composable
 private fun VideoRow(
     video: VideoEntity,
+    author: String?,
+    onDetails: () -> Unit,
     progress: PlaybackProgressUi,
     download: DownloadStateUi,
     isCurrent: Boolean,
@@ -208,9 +293,10 @@ private fun VideoRow(
     MediaRow(
         title = video.title,
         subtitle = listOfNotNull(
-            formatDuration(video.durationSeconds),
+            video.durationSeconds?.let { formatDuration(it) },
             "Played".takeIf { played },
             download.label(),
+            author,
         ).joinToString(" · "),
         titleColor = if (played && !isCurrent) {
             MaterialTheme.colorScheme.onSurfaceVariant
@@ -267,6 +353,11 @@ private fun VideoRow(
                         text = { Text("Watch (video)") },
                         leadingIcon = { Icon(Icons.Filled.OndemandVideo, null) },
                         onClick = { menuOpen = false; onPlayVideo() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Video details") },
+                        leadingIcon = { Icon(Icons.Filled.Info, null) },
+                        onClick = { menuOpen = false; onDetails() },
                     )
                     DropdownMenuItem(
                         text = { Text("Add to watchlist") },

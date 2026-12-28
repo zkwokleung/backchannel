@@ -1,6 +1,7 @@
 package com.zkwokleung.backchannel
 
 import android.content.Context
+import com.zkwokleung.backchannel.data.BrowseRepository
 import com.zkwokleung.backchannel.data.ChannelRepository
 import com.zkwokleung.backchannel.data.DownloadRepository
 import com.zkwokleung.backchannel.data.PlaybackRepository
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
 
     private val database = BackchannelDatabase.build(context.applicationContext)
 
+    val browseRepository = BrowseRepository(engine, database.browseDao())
     val channelRepository = ChannelRepository(engine, database.channelDao(), database.videoDao())
     val watchlistRepository = WatchlistRepository(database.watchlistDao())
     val playbackRepository = PlaybackRepository(database.playbackDao())

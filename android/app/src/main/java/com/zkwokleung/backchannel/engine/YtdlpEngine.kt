@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 class YtdlpEngine(
     private val appContext: Context,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : ChannelSource, MediaDownloader {
+) : ChannelSource, BrowseSource, MediaDownloader {
     sealed interface InitState {
         data object NotStarted : InitState
         data object Initializing : InitState
@@ -46,7 +46,7 @@ class YtdlpEngine(
     private val prefs = EnginePrefs(appContext)
     private val initMutex = Mutex()
     private val updateMutex = Mutex()
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
 
     /** ffmpeg only muxes video downloads; streaming and audio saves work without it. */
@@ -146,7 +146,7 @@ class YtdlpEngine(
         val url = "https://www.youtube.com/channel/$channelYoutubeId/videos"
         val parsed = runFlatPlaylist(url, playlistEnd = limit)
         parsed.entries.mapNotNull { entry ->
-            val id = entry.id ?: return@mapNotNull null
+            val id = entry?.id ?: return@mapNotNull null
             VideoMeta(
                 youtubeId = id,
                 title = entry.title ?: id,
@@ -158,10 +158,30 @@ class YtdlpEngine(
         }
     }
 
-    suspend fun getVideoInfo(videoId: String): VideoDetails = withContext(dispatcher) {
+    override suspend fun listChannelPlaylists(channelId: String, start: Int, end: Int): List<PlaylistMeta?> =
+        withContext(dispatcher) {
+            val url = "https://www.youtube.com/channel/$channelId/playlists"
+            try {
+                runFlatPlaylist(url, playlistEnd = end, playlistStart = start).playlists()
+            } catch (e: EngineException) {
+                if (e.cause?.message?.contains("does not have a playlists tab", ignoreCase = true) == true) {
+                    emptyList()
+                } else throw e
+            }
+        }
+
+    override suspend fun listPlaylistVideos(playlistId: String, start: Int, end: Int): List<PlaylistVideo> =
+        withContext(dispatcher) {
+            val url = "https://www.youtube.com/playlist?list=$playlistId"
+            runFlatPlaylist(url, playlistEnd = end, playlistStart = start).playlistVideos()
+        }
+
+    override suspend fun getVideoInfo(videoId: String): VideoDetails = withContext(dispatcher) {
         val raw = execute(watchUrl(videoId)) {
             addOption("--dump-single-json")
             addOption("--no-playlist")
+            // Public metadata may still be available when no media format is playable.
+            addOption("--ignore-no-formats-error")
             addOption("--skip-download")
         }
         val parsed = parse<YtVideoJson>(raw, "video $videoId")
@@ -269,10 +289,12 @@ class YtdlpEngine(
 
     // ── Internals ────────────────────────────────────────────────────────────
 
-    private suspend fun runFlatPlaylist(url: String, playlistEnd: Int): YtPlaylistJson {
+    private suspend fun runFlatPlaylist(url: String, playlistEnd: Int, playlistStart: Int = 1): YtPlaylistJson {
+        require(playlistStart >= 1 && playlistEnd >= playlistStart)
         val raw = execute(url) {
             addOption("--dump-single-json")
             addOption("--flat-playlist")
+            addOption("--playlist-start", playlistStart.toString())
             addOption("--playlist-end", playlistEnd.toString())
             addOption("--skip-download")
         }
@@ -399,16 +421,6 @@ class YtdlpEngine(
         thumbnails.firstOrNull { it.id?.contains("avatar") == true }?.url
             ?: thumbnails.lastOrNull()?.url
 
-    private fun parseUploadDate(uploadDate: String?): Long? {
-        if (uploadDate.isNullOrBlank()) return null
-        return try {
-            LocalDate.parse(uploadDate, DateTimeFormatter.BASIC_ISO_DATE)
-                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
     companion object {
         private const val TAG = "YtdlpEngine"
         const val DEFAULT_LIST_LIMIT = 100
@@ -424,5 +436,15 @@ class YtdlpEngine(
                 "bestvideo[ext=mp4][height<=1080]+bestaudio/bestvideo+bestaudio"
 
         private const val STREAM_TTL_MILLIS = 30L * 60 * 1000 // 30 min, well under ~6h expiry
+    }
+}
+
+internal fun parseUploadDate(uploadDate: String?): Long? {
+    if (uploadDate.isNullOrBlank()) return null
+    return try {
+        LocalDate.parse(uploadDate, DateTimeFormatter.BASIC_ISO_DATE)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    } catch (_: java.time.format.DateTimeParseException) {
+        null
     }
 }

@@ -73,7 +73,16 @@ watchlist in order; the **⋮** menu on each entry moves it up or down.
 you are. Reopen one and it picks up where you stopped; an item you played to the end is marked
 finished and starts over.
 
-**Refresh** — pull down (or tap the refresh icon) on a channel to re-fetch its uploads.
+**Video details** — open a video's ⋮ menu in Uploads or a playlist and choose **Video details**.
+Scroll the sheet to read the description. Listen or Watch starts playback. Dismissing the
+sheet leaves the current player alone.
+
+**Playlists** — open a channel and switch from **Uploads** to **Playlists**. Tap a public
+playlist to see its videos in order. Use **Load more** for longer lists. Private or deleted
+videos may appear as unavailable. Selecting a playlist video plays just that video.
+
+**Refresh** — pull down or tap the refresh icon to reload the current list from the beginning.
+Previously loaded lists and details are cached on the device for offline browsing.
 
 **Save for offline** — **⋮** → *Download audio* (small) or *Download video* on any video, or
 use the *Save* chip in Now Playing. Progress shows on the row and in a notification; the same

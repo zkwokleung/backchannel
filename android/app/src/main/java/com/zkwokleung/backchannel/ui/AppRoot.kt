@@ -135,6 +135,7 @@ private fun NavHostController.openPlayer() {
 
 private object Routes {
     const val HOME = "home"
+    const val PLAYLIST = "playlist/{channelId}/{playlistId}/{title}"
     const val CHANNEL_DETAIL = "channel/{channelId}"
     const val WATCHLIST_DETAIL = "watchlist/{watchlistId}"
     const val NOW_PLAYING = "now_playing"
@@ -147,6 +148,7 @@ private object Routes {
 
 /** Pushed sub-screens keep their tab highlighted; add any new sub-screen here. */
 private val subscreenParents = mapOf(
+    Routes.PLAYLIST to Tab.Channels,
     Routes.CHANNEL_DETAIL to Tab.Channels,
     Routes.WATCHLIST_DETAIL to Tab.Watchlists,
     Routes.DOWNLOADS to Tab.Settings,
@@ -304,6 +306,19 @@ fun AppRoot(openPlayerRequests: Int = 0) {
                 )
             }
             composable(
+                Routes.PLAYLIST,
+            ) { entry ->
+                val args = entry.arguments ?: return@composable
+                ChannelDetailScreen(
+                    channelYoutubeId = args.getString("channelId") ?: return@composable,
+                    playlistId = args.getString("playlistId") ?: return@composable,
+                    playlistTitle = args.getString("title"),
+                    onBack = { navController.popBackStack() },
+                    onOpenNowPlaying = { navController.openPlayer() },
+                    onOpenVideo = { navController.navigate(Routes.VIDEO) },
+                )
+            }
+            composable(
                 Routes.CHANNEL_DETAIL,
                 arguments = listOf(navArgument("channelId") { type = NavType.StringType }),
                 enterTransition = {
@@ -320,6 +335,9 @@ fun AppRoot(openPlayerRequests: Int = 0) {
                 val channelId = entry.arguments?.getString("channelId") ?: return@composable
                 ChannelDetailScreen(
                     channelYoutubeId = channelId,
+                    onPlaylist = { playlist ->
+                        navController.navigate("playlist/$channelId/${playlist.id}/${android.net.Uri.encode(playlist.title.ifBlank { "Playlist" })}")
+                    },
                     onBack = { navController.popBackStack() },
                     onOpenNowPlaying = { navController.openPlayer() },
                     onOpenVideo = { navController.navigate(Routes.VIDEO) },

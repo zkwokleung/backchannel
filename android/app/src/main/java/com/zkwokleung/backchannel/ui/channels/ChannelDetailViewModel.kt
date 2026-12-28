@@ -1,5 +1,9 @@
 package com.zkwokleung.backchannel.ui.channels
 
+import com.zkwokleung.backchannel.data.BrowseRepository
+import com.zkwokleung.backchannel.engine.PlaylistMeta
+import com.zkwokleung.backchannel.engine.PlaylistVideo
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zkwokleung.backchannel.data.ChannelRepository
@@ -40,14 +44,38 @@ class ChannelDetailViewModel(
     private val downloadRepository: DownloadRepository,
     private val downloadManager: DownloadManager,
     private val queuePlayer: QueuePlayer,
+    val browse: BrowseRepository,
+    private val playlistId: String?,
 ) : ViewModel() {
+    internal val playlists = FeedLoader<PlaylistMeta?>(viewModelScope) { previous, cached ->
+        browse.playlists(channelYoutubeId, previous, cached)
+    }
+    internal val contents = FeedLoader<PlaylistVideo>(viewModelScope) { previous, cached ->
+        browse.videos(requireNotNull(playlistId), previous, cached)
+    }
+
+    fun author(video: VideoEntity): String? = if (playlistId == null) channel.value?.title
+        else contents.feed.value?.items?.let { items ->
+            val entry = items.getOrNull(video.sortIndex)?.takeIf { it.id == video.youtubeId }
+                ?: items.firstOrNull { it.id == video.youtubeId }
+            entry?.channelTitle
+        }
+
+    private val videos = if (playlistId == null) channelRepository.observeVideos(channelYoutubeId)
+        else contents.feed.map { feed ->
+            feed?.items.orEmpty().mapIndexed { index, entry ->
+                VideoEntity(entry.id.orEmpty(), entry.channelId.orEmpty(), entry.title,
+                    entry.durationSeconds, entry.thumbnail, entry.publishedAt, index, 0L)
+            }
+        }
+
 
     val channel: StateFlow<ChannelEntity?> = channelRepository.observeChannel(channelYoutubeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Uploads joined with playback history, so rows can show what has already been heard. */
     val rows: StateFlow<List<VideoRowUi>> = combine(
-        channelRepository.observeVideos(channelYoutubeId),
+        videos,
         playbackRepository.observeAll(),
         downloadRepository.observeAll(),
     ) { videos, states, downloads ->
@@ -95,6 +123,15 @@ class ChannelDetailViewModel(
     fun play(video: VideoEntity, mode: StreamMode) {
         // rows, not a second flow: the screen only collects rows, so an unsubscribed
         // WhileSubscribed flow would sit empty here and queue nothing.
+        if (playlistId != null) {
+            // Playlist browsing doesn't opt the listener into autoplaying the entire list.
+            queuePlayer.playQueue(
+                entries = listOf(QueueEntry(video.youtubeId, video.title, author(video), video.thumbnail)),
+                startIndex = 0,
+                mode = mode,
+            )
+            return
+        }
         val list = rows.value.map { it.video }
         val index = list.indexOfFirst { it.youtubeId == video.youtubeId }.coerceAtLeast(0)
         val channelTitle = channel.value?.title
@@ -112,7 +149,7 @@ class ChannelDetailViewModel(
             DownloadRequest(
                 videoId = video.youtubeId,
                 title = video.title,
-                channelTitle = channel.value?.title,
+                channelTitle = author(video),
                 thumbnail = video.thumbnail,
                 durationSeconds = video.durationSeconds,
                 mode = mode,
@@ -127,7 +164,7 @@ class ChannelDetailViewModel(
 
     fun addToWatchlist(video: VideoEntity, watchlistId: Long) {
         viewModelScope.launch {
-            val added = watchlistRepository.addVideo(watchlistId, video, channel.value?.title)
+            val added = watchlistRepository.addVideo(watchlistId, video, author(video))
             _message.value = if (added) "Added to watchlist" else "Already in that watchlist"
         }
     }
@@ -135,7 +172,7 @@ class ChannelDetailViewModel(
     fun createWatchlistAndAdd(name: String, video: VideoEntity) {
         viewModelScope.launch {
             val id = watchlistRepository.create(name)
-            watchlistRepository.addVideo(id, video, channel.value?.title)
+            watchlistRepository.addVideo(id, video, author(video))
             _message.value = "Added to \"$name\""
         }
     }

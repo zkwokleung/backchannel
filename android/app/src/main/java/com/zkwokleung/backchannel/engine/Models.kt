@@ -13,6 +13,13 @@ internal data class YtThumbnail(
 
 @Serializable
 internal data class YtFlatEntry(
+    val availability: String? = null,
+    val thumbnail: String? = null,
+    @SerialName("playlist_count") val playlistCount: Int? = null,
+    @SerialName("channel_id") val channelId: String? = null,
+    val channel: String? = null,
+    val uploader: String? = null,
+    val timestamp: Long? = null,
     val id: String? = null,
     val title: String? = null,
     val duration: Double? = null,
@@ -27,7 +34,7 @@ internal data class YtPlaylistJson(
     @SerialName("uploader_id") val uploaderId: String? = null,
     val title: String? = null,
     val thumbnails: List<YtThumbnail> = emptyList(),
-    val entries: List<YtFlatEntry> = emptyList(),
+    val entries: List<YtFlatEntry?> = emptyList(),
 )
 
 @Serializable
@@ -77,6 +84,7 @@ data class VideoMeta(
     val publishedAt: Long?,
 )
 
+@Serializable
 data class VideoDetails(
     val youtubeId: String,
     val title: String,
