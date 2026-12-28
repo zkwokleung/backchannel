@@ -22,7 +22,7 @@ fun signingSetting(propertyKey: String, envKey: String): String? =
 val releaseStoreFile = signingSetting("storeFile", "BACKCHANNEL_KEYSTORE")
 
 // CI tags drive the version; local builds fall back to the values checked in here.
-val buildVersionName = System.getenv("BACKCHANNEL_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
+val buildVersionName = System.getenv("BACKCHANNEL_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3.0"
 val buildVersionCode = System.getenv("BACKCHANNEL_VERSION_CODE")?.toIntOrNull() ?: 3
 
 android {
